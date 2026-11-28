@@ -33,8 +33,8 @@ android {
         buildConfigField("boolean","TV_AO_VIVO","false")
         buildConfigField("String","LINK_SCHEME","\"lumeflix\"")
         manifestPlaceholders["linkScheme"] = "lumeflix"
-        versionCode = 30601
-        versionName = "3.6.1"
+        versionCode = 30602
+        versionName = "3.6.2"
     }
 
     signingConfigs {

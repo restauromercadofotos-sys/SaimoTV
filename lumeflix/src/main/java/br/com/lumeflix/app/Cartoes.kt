@@ -45,7 +45,8 @@ object Cartoes {
         imagem.tag = url
         imagem.dispose()
         imagem.setImageDrawable(null)
-        inicial.visibility = if (BuildConfig.TV_AO_VIVO) View.VISIBLE else View.INVISIBLE
+        // A ausência de capa não deve resultar num retângulo preto sem identificação.
+        inicial.visibility = View.VISIBLE
         if (url.isNullOrEmpty()) {
             imagem.visibility = View.GONE
             return
@@ -55,13 +56,17 @@ object Cartoes {
             crossfade(true)
             listener(
                 onSuccess = { _, _ ->
-                    inicial.visibility = View.INVISIBLE
-                    aoCarregar?.invoke()
+                    if (imagem.tag == url) {
+                        inicial.visibility = View.INVISIBLE
+                        aoCarregar?.invoke()
+                    }
                 },
                 onError = { _, _ ->
-                    imagem.visibility = View.GONE
-                    inicial.visibility = if (BuildConfig.TV_AO_VIVO) View.VISIBLE else View.INVISIBLE
-                    aoFalhar?.invoke()
+                    if (imagem.tag == url) {
+                        imagem.visibility = View.GONE
+                        inicial.visibility = View.VISIBLE
+                        aoFalhar?.invoke()
+                    }
                 },
             )
         }
