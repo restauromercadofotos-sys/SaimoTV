@@ -98,9 +98,8 @@ object CanalNaTv {
             val operacoes = arrayListOf(ContentProviderOperation.newDelete(
                 TvContractCompat.buildPreviewProgramsUriForChannel(canal)).build())
             itens.forEachIndexed { i, item ->
-                val ficha = Detalhes.de(item.titulo, item.serie)
-                val arte = escolherArte(ficha?.arteLauncher, ficha?.fundo, item.capa) ?: return@forEachIndexed
-                val horizontal = !ficha?.arteLauncher.isNullOrBlank() || !ficha?.fundo.isNullOrBlank()
+                // O catálogo já inclui o pôster: não bloqueie 20 publicações na rede.
+                val arte = item.capa
                 val alvo = Alvo(item.titulo, item.serie, item.letra, item.ano,
                     if (item.daColecao) item.colecao else "")
                 val programa = PreviewProgram.Builder().setChannelId(canal)
@@ -109,9 +108,7 @@ object CanalNaTv {
                     .setIntentUri(Links.ficha(alvo)).setInternalProviderId(item.titulo)
                     .apply {
                         setPosterArtUri(Uri.parse(arte))
-                        setPosterArtAspectRatio(
-                            if (horizontal) TvContractCompat.PreviewPrograms.ASPECT_RATIO_16_9
-                            else TvContractCompat.PreviewPrograms.ASPECT_RATIO_MOVIE_POSTER)
+                        setPosterArtAspectRatio(TvContractCompat.PreviewPrograms.ASPECT_RATIO_MOVIE_POSTER)
                         item.ano.toIntOrNull()?.let { setReleaseDate(it.toString()) }
                     }.build()
                 operacoes += ContentProviderOperation.newInsert(TvContractCompat.PreviewPrograms.CONTENT_URI)
