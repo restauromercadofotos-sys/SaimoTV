@@ -64,10 +64,15 @@ object Generos {
         val mapa = if (serie) series else filmes
         if (serie && titulo.equals("Paradise (2025)",true)) return mapa[titulo] ?: Registro(titulo,245927,null,0)
         if (serie && titulo.equals("Paradise",true)) return null
-        val ano = ANO_NO_FIM.find(titulo)?.value?.filter(Char::isDigit)?.toIntOrNull() ?: return null
-        return mapa[titulo] ?: mapa[semAno(titulo)]?.takeIf {
-            InfoDosTitulos.de(it.titulo,serie)?.ano == ano
-        } ?: run { faltou(); null }
+        mapa[titulo]?.let { return it }
+        val ano = ANO_NO_FIM.find(titulo)?.value?.filter(Char::isDigit)?.toIntOrNull()
+        return if (ano != null) {
+            mapa[semAno(titulo)]?.takeIf { InfoDosTitulos.de(it.titulo, serie)?.ano == ano }
+                ?: run { faltou(); null }
+        } else {
+            faltou()
+            null
+        }
     }
 
     /// Para buscar o arquivo novo de onde não há Context (capa, id).
