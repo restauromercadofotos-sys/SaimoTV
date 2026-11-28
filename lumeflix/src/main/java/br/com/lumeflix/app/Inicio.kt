@@ -478,7 +478,7 @@ object Inicio {
                 holder.imagem.dispose()
                 holder.imagem.setImageDrawable(null)
             }
-            holder.inicial.visibility = if (BuildConfig.TV_AO_VIVO) View.VISIBLE else View.INVISIBLE
+            holder.inicial.visibility = View.VISIBLE
             holder.pedido = cartao.titulo
             if (tipo == Tipo.PAISAGEM) {
                 cartao.alvo?.let { alvo ->
