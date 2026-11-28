@@ -449,9 +449,10 @@ object Inicio {
             holder.itemView.scaleX = escala
             holder.itemView.scaleY = escala
             holder.itemView.translationZ = if (escala > 1f) 12f else 0f
-            holder.cartao?.let { anterior ->
-                if (anterior !== cartao) anterior.atualizarCapaLarga = null
-            }
+            val anterior = holder.cartao
+            val mesmoTitulo = anterior != null && anterior.titulo == cartao.titulo && anterior.alvo == cartao.alvo
+            if (anterior !== cartao) anterior?.atualizarCapaLarga = null
+            if (mesmoTitulo && cartao.capaLarga == null) cartao.capaLarga = anterior?.capaLarga
             holder.cartao = cartao
             holder.itemView.findViewById<TextView>(R.id.capaRanking)?.apply {
                 visibility = if (cartao.ranking != null) View.VISIBLE else View.GONE
@@ -473,12 +474,12 @@ object Inicio {
                 if (cartao.progresso == null || cartao.progresso <= 0f) View.GONE else View.VISIBLE
             cartao.progresso?.let { holder.progresso.progress = (it * 1000).toInt() }
 
-            if (holder.pedido != cartao.titulo) {
+            if (!mesmoTitulo) {
                 holder.imagem.tag = null
                 holder.imagem.dispose()
                 holder.imagem.setImageDrawable(null)
             }
-            holder.inicial.visibility = View.VISIBLE
+            holder.inicial.visibility = if (BuildConfig.TV_AO_VIVO) View.VISIBLE else View.INVISIBLE
             holder.pedido = cartao.titulo
             if (tipo == Tipo.PAISAGEM) {
                 cartao.alvo?.let { alvo ->
@@ -526,15 +527,14 @@ object Inicio {
                 if (serie != null) Generos.capa(cartao.nomeDaCapa ?: cartao.titulo, serie).orEmpty() else ""
             }
             if (direta.isEmpty()) {
-                holder.imagem.visibility = View.GONE
+                if (holder.imagem.drawable == null) holder.imagem.visibility = View.INVISIBLE
                 val serie = cartao.procurarCapa ?: return
                 val buscar = capaDe ?: return
                 val nome = cartao.nomeDaCapa ?: cartao.titulo
-                escopo?.launch {
-                    val achada = buscar(nome, serie) ?: return@launch
-                    if (holder.pedido != cartao.titulo) return@launch
-                    if (tipo == Tipo.PAISAGEM) carregarPaisagem(holder, cartao, achada)
-                    else Cartoes.carregar(holder.imagem, holder.inicial, achada)
+                if (tipo != Tipo.PAISAGEM) holder.arteJob = escopo?.launch(semDerrubar) {
+                    val achada = pedidosDeArte.withPermit { buscar(nome, serie) } ?: return@launch
+                    if (holder.cartao !== cartao) return@launch
+                    Cartoes.carregar(holder.imagem, holder.inicial, achada, manterAnterior = true)
                 }
                 return
             }
@@ -543,7 +543,7 @@ object Inicio {
         }
 
         private fun carregarPaisagem(holder: Holder, cartao: Cartao, url: String) {
-            if (holder.cartao === cartao) Cartoes.carregar(holder.imagem, holder.inicial, url)
+            if (holder.cartao === cartao) Cartoes.carregar(holder.imagem, holder.inicial, url, manterAnterior = true)
         }
 
         /** Cartão de jogo: escudos (colagem = casa, fora, campeonato) e o selo. */

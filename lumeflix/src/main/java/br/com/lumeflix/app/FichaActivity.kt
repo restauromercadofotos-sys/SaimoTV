@@ -296,7 +296,8 @@ class FichaActivity : TelaComMenu() {
         episodios.acima = barra.findViewWithTag<View>(temporada)?.id ?: View.NO_ID
         for (i in 0 until barra.childCount) barra.getChildAt(i).isSelected = barra.getChildAt(i).tag == temporada
         val lista = r.episodios.filter { it.temporada == temporada }
-        episodios.trocar(r, lista, emptyMap())
+        episodios.atualizarReserva(Generos.capa(alvo.nomeCompleto, true))
+        episodios.trocar(r, lista, Detalhes.dadosDaTemporadaEmMemoria(r.tmdbId, temporada, lista))
         val atual = Titulos.ondeContinuar(this, r)
         val indice = lista.indexOfFirst { it == atual }.coerceAtLeast(0)
         findViewById<RecyclerView>(R.id.fichaEpisodios).scrollToPosition(indice)
@@ -359,8 +360,11 @@ class FichaActivity : TelaComMenu() {
             // Sem as fichas em memória, o id do título não é conhecido. O
             // arquivo já está em disco na maioria das vezes: é instantâneo.
             val idInicial = alvo.tmdbId.takeIf { it > 0 }
-            val salva = Detalhes.salva(alvo.titulo, alvo.serie, idInicial)
-            if (salva != null) mostrar(salva)
+            val salva = Detalhes.salva(alvo.nomeCompleto, alvo.serie, idInicial)
+            if (salva != null) {
+                mostrar(salva)
+                if (alvo.serie) episodios.atualizarReserva(salva.fundo?.replace("/w780/", "/w300/") ?: salva.capa)
+            }
             Generos.carregar(this@FichaActivity)
             if (Addons.ref(alvo) == null && (alvo.tmdbId == 0 || Generos.id(alvo.nomeCompleto,alvo.serie) == alvo.tmdbId)) Generos.capa(alvo.nomeCompleto, alvo.serie)?.let { mostrarCapa(it) }
             // Destaque de anime ou dorama chega sem o id: a coleção o publica,
@@ -590,6 +594,7 @@ private class EpisodiosAdapter(
     override fun onBindViewHolder(holder: Holder, position: Int) {
         val ep = itens[position]
         val chave = ep.temporada to ep.numero
+        val mesmoEpisodio = holder.chave == chave
         holder.chave = chave
         val dados = info[ep.numero]
         val contexto = holder.itemView.context
@@ -605,7 +610,7 @@ private class EpisodiosAdapter(
         fracao?.let { holder.progresso.progress = (it * 1000).toInt() }
 
         val imagem = dados?.imagem ?: miniaturasExtras[chave] ?: reserva
-        exibirImagem(holder, chave, imagem, reserva.takeIf { it != imagem })
+        exibirImagem(holder, chave, imagem, reserva.takeIf { it != imagem }, mesmoEpisodio)
 
         // Só investiga /images para episódios VISÍVEIS e depois de receber
         // a temporada. Nunca baixa dezenas de imagens ao entrar na ficha.
@@ -625,27 +630,30 @@ private class EpisodiosAdapter(
         holder.itemView.nextFocusUpId = acima
     }
 
-    private fun exibirImagem(holder: Holder, chave: Pair<Int, Int>, url: String?, alternativa: String?) {
+    private fun exibirImagem(holder: Holder, chave: Pair<Int, Int>, url: String?, alternativa: String?, mesmoEpisodio: Boolean) {
+        holder.numero.visibility = View.INVISIBLE
+        if (mesmoEpisodio && url != null && holder.imagem.tag == url && holder.imagem.drawable != null) return
+        val anterior = if (mesmoEpisodio) holder.imagem.drawable else null
         holder.imagem.dispose()
-        holder.imagem.setImageDrawable(null)
+        holder.imagem.tag = url
+        if (anterior == null) holder.imagem.setImageDrawable(null)
         if (url.isNullOrBlank()) {
-            holder.imagem.visibility = View.GONE
-            holder.numero.visibility = if (temporadaRespondida && (tmdbId <= 0 || chave in consultasConcluidas)) View.VISIBLE else View.INVISIBLE
+            if (anterior == null) holder.imagem.visibility = View.INVISIBLE
             return
         }
         holder.imagem.visibility = View.VISIBLE
-        holder.numero.visibility = View.INVISIBLE
         fun carregar(endereco: String, permitirReserva: Boolean) {
             holder.imagem.load(endereco) {
-                crossfade(150)
+                if (anterior != null) placeholder(anterior)
+                crossfade(false)
                 listener(
                     onError = { _, _ ->
-                        if (holder.chave != chave) return@listener
+                        if (holder.chave != chave || holder.imagem.tag != url) return@listener
                         if (permitirReserva && !alternativa.isNullOrBlank()) {
                             carregar(alternativa, false)
                         } else {
-                            holder.imagem.visibility = View.GONE
-                            holder.numero.visibility = View.VISIBLE
+                            if (anterior == null) holder.imagem.visibility = View.INVISIBLE
+                            else holder.imagem.setImageDrawable(anterior)
                         }
                     }
                 )
@@ -658,6 +666,7 @@ private class EpisodiosAdapter(
         holder.imagem.dispose()
         holder.imagem.setImageDrawable(null)
         holder.chave = null
+        holder.imagem.tag = null
         super.onViewRecycled(holder)
     }
 

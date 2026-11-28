@@ -8,6 +8,7 @@ import androidx.recyclerview.widget.RecyclerView
 import coil3.dispose
 import coil3.load
 import coil3.request.crossfade
+import coil3.request.placeholder
 
 /**
  * O que todo cartão de capa faz igual, em qualquer tela.
@@ -37,23 +38,27 @@ object Cartoes {
         url: String?,
         aoCarregar: (() -> Unit)? = null,
         aoFalhar: (() -> Unit)? = null,
+        manterAnterior: Boolean = false,
     ) {
         if (!url.isNullOrEmpty() && imagem.tag == url && imagem.drawable != null) {
+            imagem.visibility = View.VISIBLE
+            inicial.visibility = View.INVISIBLE
             aoCarregar?.invoke()
             return
         }
+        val anterior = if (manterAnterior) imagem.drawable else null
         imagem.tag = url
         imagem.dispose()
-        imagem.setImageDrawable(null)
-        // A ausência de capa não deve resultar num retângulo preto sem identificação.
-        inicial.visibility = View.VISIBLE
+        if (anterior == null) imagem.setImageDrawable(null)
+        inicial.visibility = if (BuildConfig.TV_AO_VIVO) View.VISIBLE else View.INVISIBLE
         if (url.isNullOrEmpty()) {
-            imagem.visibility = View.GONE
+            if (anterior == null) imagem.visibility = View.INVISIBLE
             return
         }
         imagem.visibility = View.VISIBLE
         imagem.load(url) {
-            crossfade(true)
+            if (anterior != null) placeholder(anterior)
+            crossfade(BuildConfig.TV_AO_VIVO)
             listener(
                 onSuccess = { _, _ ->
                     if (imagem.tag == url) {
@@ -63,8 +68,9 @@ object Cartoes {
                 },
                 onError = { _, _ ->
                     if (imagem.tag == url) {
-                        imagem.visibility = View.GONE
-                        inicial.visibility = View.VISIBLE
+                        if (anterior == null) imagem.visibility = View.INVISIBLE
+                        else imagem.setImageDrawable(anterior)
+                        inicial.visibility = if (BuildConfig.TV_AO_VIVO) View.VISIBLE else View.INVISIBLE
                         aoFalhar?.invoke()
                     }
                 },

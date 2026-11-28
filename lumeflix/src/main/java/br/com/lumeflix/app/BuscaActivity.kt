@@ -47,7 +47,10 @@ class BuscaActivity : TelaComMenu(), Connect.Listener {
     private lateinit var resultados: RecyclerView
     private val digitado = StringBuilder()
     private var trabalho: Job? = null
-    private val adaptador by lazy { Inicio.Adapter(escopo = lifecycleScope, capaDe = { t, s -> Generos.capa(t, s) }, trocasFrequentes = true) }
+    private val adaptador by lazy { Inicio.Adapter(escopo = lifecycleScope, capaDe = { t, s ->
+        Generos.carregar(this@BuscaActivity)
+        Generos.capa(t, s) ?: Detalhes.posterDe(t, s)
+    }, trocasFrequentes = true) }
 
     private var ultimoFocoTeclado: View? = null
 
@@ -342,7 +345,7 @@ class BuscaActivity : TelaComMenu(), Connect.Listener {
 
     private fun cartao(a: Vod.Achado, poster: String? = null): Inicio.Cartao {
         val alvo = Alvo(a.titulo, a.serie, a.letra, a.ano)
-        return Inicio.Cartao(a.nomeCompleto, (poster ?: Generos.capa(a.nomeCompleto, a.serie)).orEmpty(), a.titulo.take(1).uppercase(), procurarCapa = true,
+        return Inicio.Cartao(a.nomeCompleto, (poster ?: Generos.capa(a.nomeCompleto, a.serie)).orEmpty(), a.titulo.take(1).uppercase(), procurarCapa = a.serie,
             nomeDaCapa = a.nomeCompleto, alvo = alvo,
             progresso = if (a.serie) null else Progresso.fracao(this, Progresso.chaveFilme(a.titulo))) {
             lembrar(); FichaActivity.abrir(this, alvo)

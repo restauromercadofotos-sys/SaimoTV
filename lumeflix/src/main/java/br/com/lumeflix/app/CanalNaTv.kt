@@ -16,6 +16,11 @@ import androidx.tvprovider.media.tv.PreviewProgram
 import androidx.tvprovider.media.tv.TvContractCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 /** Fileiras do app de filmes no launcher Android TV 8+, incluindo Mi Box. */
 @UnstableApi
@@ -74,7 +79,7 @@ object CanalNaTv {
                 if (series) ajudante.publishDefaultChannel(canal) else ajudante.publishChannel(canal)
             }
             check(id >= 0) { "Canal de prévia recusado pelo provedor" }
-            if (antigo == null) prefs.edit().putLong(chave, id).remove("paisagem_$chave").apply()
+            if (antigo == null) prefs.edit().putLong(chave, id).remove("paisagem_v3_$chave").apply()
             else if (antigo.displayName.toString() != titulo || antigo.internalProviderId != chave) {
                 context.contentResolver.update(TvContractCompat.buildChannelUri(id), android.content.ContentValues().apply {
                     put(TvContractCompat.Channels.COLUMN_DISPLAY_NAME, titulo)
@@ -84,7 +89,7 @@ object CanalNaTv {
             Triple(series, chave, id)
         }
         val pendentes = canais.filter { (_, chave, _) ->
-            System.currentTimeMillis() - prefs.getLong("paisagem_v2_$chave", 0L) >= VALIDADE_MS
+            System.currentTimeMillis() - prefs.getLong("paisagem_v3_$chave", 0L) >= VALIDADE_MS
         }
         if (pendentes.isEmpty()) return true
         val filas = Destaques.filas(context)
@@ -97,18 +102,27 @@ object CanalNaTv {
             }
             val operacoes = arrayListOf(ContentProviderOperation.newDelete(
                 TvContractCompat.buildPreviewProgramsUriForChannel(canal)).build())
+            val limiteArte = Semaphore(3)
+            val artes = coroutineScope {
+                itens.map { item ->
+                    async {
+                        val alvo = Alvo(item.titulo, item.serie, item.letra, item.ano,
+                            if (item.daColecao) item.colecao else "")
+                        limiteArte.withPermit { Detalhes.arteParaLauncher(alvo) }
+                    }
+                }.awaitAll()
+            }
             itens.forEachIndexed { i, item ->
-                // O catálogo já inclui o pôster: não bloqueie 20 publicações na rede.
-                val arte = item.capa
+                val arte = escolherArte(artes[i], null, item.capa) ?: return@forEachIndexed
                 val alvo = Alvo(item.titulo, item.serie, item.letra, item.ano,
                     if (item.daColecao) item.colecao else "")
                 val programa = PreviewProgram.Builder().setChannelId(canal)
                     .setType(if (series) TvContractCompat.PreviewPrograms.TYPE_TV_SERIES else TvContractCompat.PreviewPrograms.TYPE_MOVIE)
                     .setTitle(Generos.semAno(item.titulo)).setWeight(1000 - i)
-                    .setIntentUri(Links.ficha(alvo)).setInternalProviderId(item.titulo)
+                    .setIntentUri(Links.ficha(alvo)).setInternalProviderId("${item.tipo}|${item.titulo}|${item.ano}")
                     .apply {
                         setPosterArtUri(Uri.parse(arte))
-                        setPosterArtAspectRatio(TvContractCompat.PreviewPrograms.ASPECT_RATIO_MOVIE_POSTER)
+                        setPosterArtAspectRatio(TvContractCompat.PreviewPrograms.ASPECT_RATIO_16_9)
                         item.ano.toIntOrNull()?.let { setReleaseDate(it.toString()) }
                     }.build()
                 operacoes += ContentProviderOperation.newInsert(TvContractCompat.PreviewPrograms.CONTENT_URI)
@@ -119,7 +133,8 @@ object CanalNaTv {
                 continue
             }
             context.contentResolver.applyBatch(TvContractCompat.AUTHORITY, operacoes)
-            prefs.edit().putLong("paisagem_v2_$chave", System.currentTimeMillis()).apply()
+            Log.i("LumeFlix-Launcher", "$chave: ${operacoes.size - 1} programas, ${artes.count { it != null }} artes horizontais")
+            prefs.edit().putLong("paisagem_v3_$chave", System.currentTimeMillis()).apply()
         }
         return completo
     }

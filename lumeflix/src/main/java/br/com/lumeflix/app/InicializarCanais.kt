@@ -31,7 +31,7 @@ class InicializarCanais : BroadcastReceiver() {
             val jobs = context.getSystemService(JobScheduler::class.java)
             val componente = ComponentName(context, PublicarCanaisJob::class.java)
             if (jobs.getPendingJob(8101) == null)
-                jobs.schedule(JobInfo.Builder(8101, componente).setOverrideDeadline(0).build())
+                jobs.schedule(JobInfo.Builder(8101, componente).setMinimumLatency(10_000L).setOverrideDeadline(30_000L).build())
             if (jobs.getPendingJob(8102) == null)
                 jobs.schedule(JobInfo.Builder(8102, componente).setPeriodic(12 * 60 * 60 * 1000L)
                     .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).build())

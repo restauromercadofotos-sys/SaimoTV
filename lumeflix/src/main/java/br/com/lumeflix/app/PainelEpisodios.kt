@@ -132,10 +132,11 @@ object PainelEpisodios {
             if (temporada == mostrada) return
             mostrada = temporada
             for (i in 0 until barra.childCount) barra.getChildAt(i).isSelected = barra.getChildAt(i).tag == temporada
-            adaptador.trocar(r.episodios.filter { it.temporada == temporada }, emptyMap())
+            val locais = r.episodios.filter { it.temporada == temporada }
+            adaptador.trocar(locais, Detalhes.dadosDaTemporadaEmMemoria(r.tmdbId, temporada, locais))
             lista.scrollToPosition(indiceDeEntrada())
             escopo.launch {
-                val info = Detalhes.dadosDaTemporada(r.tmdbId, temporada, adaptador.itens)
+                val info = Detalhes.dadosDaTemporada(r.tmdbId, temporada, locais)
                 if (mostrada == temporada) adaptador.completar(info)
             }
         }
@@ -248,6 +249,7 @@ object PainelEpisodios {
             val progresso: ProgressBar = view.findViewById(R.id.epProgresso)
             val titulo: TextView = view.findViewById(R.id.epTitulo)
             val detalhe: TextView = view.findViewById(R.id.epDetalhe)
+            var chave: Pair<Int, Int>? = null
         }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
@@ -287,10 +289,15 @@ object PainelEpisodios {
             fracao?.let { holder.progresso.progress = (it * 1000).toInt() }
             val chave = ep.temporada to ep.numero
             val url = dados?.imagem ?: miniaturasExtras[chave] ?: reserva
-            Cartoes.carregar(holder.imagem, holder.numero, url, aoFalhar = {
-                if (holder.imagem.tag == url) holder.numero.visibility = View.VISIBLE
-            })
-            if (url == null) holder.numero.visibility = if (respondeu && (r.tmdbId <= 0 || chave in consultasConcluidas)) View.VISIBLE else View.INVISIBLE
+            val mesmoEpisodio = holder.chave == chave
+            if (!mesmoEpisodio) {
+                holder.imagem.dispose()
+                holder.imagem.setImageDrawable(null)
+                holder.imagem.tag = null
+            }
+            holder.chave = chave
+            Cartoes.carregar(holder.imagem, holder.numero, url, manterAnterior = mesmoEpisodio)
+            holder.numero.visibility = View.INVISIBLE
             // TMDB pode omitir o still_path em temporadas específicas; tenta
             // o endpoint de imagens somente para os episódios já exibidos.
             if (respondeu && dados?.imagem == null && r.tmdbId > 0 &&
@@ -309,6 +316,7 @@ object PainelEpisodios {
             holder.imagem.dispose()
             holder.imagem.setImageDrawable(null)
             holder.imagem.tag = null
+            holder.chave = null
         }
 
         override fun getItemCount() = itens.size

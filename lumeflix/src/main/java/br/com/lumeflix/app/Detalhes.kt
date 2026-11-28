@@ -101,7 +101,11 @@ object Detalhes {
         val id = idConhecido?.takeIf { it > 0 } ?: Generos.id(titulo, serie)
             ?: buscarId(titulo, serie)
             ?: return@withContext null
-        val ficha = baixar(id, serie, marca) ?: return@withContext null
+        val ficha = lerFicha(marca, id, serie, fresca = true)
+            ?: lerFicha((if (serie) "s:" else "f:") + titulo + "#$id", id, serie, fresca = true)
+            ?: baixar(id, serie, marca)
+            ?: lerFicha(marca, id, serie)
+            ?: return@withContext null
         synchronized(guardadas) { guardadas[marca] = ficha }
         ficha
         }
@@ -111,13 +115,41 @@ object Detalhes {
 
     private fun arquivo(marca: String) = pasta?.let { java.io.File(it, java.util.UUID.nameUUIDFromBytes(marca.toByteArray()).toString()) }
 
+    private fun lerFicha(marca: String, id: Int, serie: Boolean, fresca: Boolean = false): Ficha? = runCatching {
+        val local = arquivo(marca) ?: return@runCatching null
+        if (!local.isFile || (fresca && System.currentTimeMillis() - local.lastModified() >= 6 * 60 * 60 * 1000L))
+            return@runCatching null
+        val json = JSONObject(local.readText())
+        if (json.optInt("id") != id) return@runCatching null
+        interpretar(json, id, serie)
+    }.getOrNull()
+
     suspend fun salva(titulo: String, serie: Boolean, id: Int?): Ficha? = withContext(Dispatchers.IO) {
-        if (id == null || id <= 0) return@withContext null
-        val marca = (if (serie) "s:" else "f:") + titulo + (id?.let { "#$it" } ?: "")
-        synchronized(guardadas) { guardadas[marca] } ?: runCatching {
-            val json = JSONObject(arquivo(marca)!!.readText())
-            interpretar(json, json.getInt("id"), serie)
-        }.getOrNull()
+        val conhecido = id?.takeIf { it > 0 } ?: Generos.id(titulo, serie) ?: return@withContext null
+        val marca = (if (serie) "s:" else "f:") + titulo
+        synchronized(guardadas) { guardadas["$marca#$conhecido"] ?: guardadas[marca] }
+            ?: lerFicha("$marca#$conhecido", conhecido, serie)
+            ?: lerFicha(marca, conhecido, serie)
+    }
+
+    // Imagens do launcher e da busca não precisam baixar elenco nem a ficha inteira.
+    suspend fun arteParaLauncher(alvo: Alvo): String? = withContext(Dispatchers.IO) {
+        val id = alvo.tmdbId.takeIf { it > 0 } ?: Generos.id(alvo.nomeCompleto, alvo.serie)
+            ?: buscarId(alvo.nomeCompleto, alvo.serie, alvo.ano) ?: return@withContext null
+        val salva = salva(alvo.nomeCompleto, alvo.serie, id)
+        (salva?.arteLauncher ?: salva?.fundo)?.let { return@withContext it }
+        val tipo = if (alvo.serie) "tv" else "movie"
+        val json = pedir("$BASE/$tipo/$id?api_key=$CHAVE&language=pt-BR&append_to_response=images&include_image_language=pt,en,null")
+            ?: return@withContext null
+        arteHorizontal(json) ?: json.optString("backdrop_path").takeIf { it.startsWith("/") }?.let { IMAGENS + "w780" + it }
+    }
+
+    suspend fun posterDe(titulo: String, serie: Boolean): String? = withContext(Dispatchers.IO) {
+        val id = Generos.id(titulo, serie) ?: buscarId(titulo, serie) ?: return@withContext null
+        salva(titulo, serie, id)?.capa?.let { return@withContext it }
+        val tipo = if (serie) "tv" else "movie"
+        pedir("$BASE/$tipo/$id?api_key=$CHAVE&language=pt-BR")?.optString("poster_path")
+            ?.takeIf { it.startsWith("/") }?.let { IMAGENS + "w342" + it }
     }
 
     private fun baixar(id: Int, serie: Boolean, marca: String): Ficha? {
@@ -225,19 +257,21 @@ object Detalhes {
             // degradê, e um TV Box de 1 GB não precisa decodificar 4K para isso.
             fundo = json.optString("backdrop_path").takeIf { it.isNotBlank() && it != "null" }
                 ?.let { IMAGENS + "w780" + it },
-            arteLauncher = json.optJSONObject("images")?.optJSONArray("backdrops")?.let { imagens ->
-                sequenceOf("pt", "en").firstNotNullOfOrNull { idioma ->
-                    (0 until imagens.length()).asSequence().mapNotNull { imagens.optJSONObject(it) }
-                        .firstOrNull { it.optString("iso_639_1") == idioma &&
-                            it.optString("file_path").startsWith("/") && it.optDouble("aspect_ratio") in 1.75..1.81 }
-                        ?.let { IMAGENS + "w780" + it.getString("file_path") }
-                }
-            },
+            arteLauncher = arteHorizontal(json),
             temporadas = if (serie) json.optInt("number_of_seasons").takeIf { it > 0 } else null,
             logo = logos.firstOrNull(),
             outrasLogos = logos.drop(1),
         )
     }
+
+    private fun arteHorizontal(json: JSONObject): String? = json.optJSONObject("images")?.optJSONArray("backdrops")?.let { imagens ->
+                sequenceOf("pt", "en", "null", "").firstNotNullOfOrNull { idioma ->
+                    (0 until imagens.length()).asSequence().mapNotNull { imagens.optJSONObject(it) }
+                        .firstOrNull { it.optString("iso_639_1") == idioma &&
+                            it.optString("file_path").startsWith("/") && it.optDouble("aspect_ratio") in 1.75..1.81 }
+                        ?.let { IMAGENS + "w780" + it.getString("file_path") }
+                }
+            }
 
     /** Quem é a pessoa: foto grande, biografia, nascimento, de onde é. */
     data class Perfil(
@@ -381,6 +415,11 @@ object Detalhes {
 
     /** Os episódios de uma temporada, para a lista da ficha ter nome e imagem. */
     /** Relaciona a numeração absoluta à temporada quando as duas sequências completas coincidem. */
+    fun dadosDaTemporadaEmMemoria(id: Int, temporada: Int, locais: List<Titulos.Ep>): Map<Int, EpisodioTmdb> {
+        val dados = synchronized(temporadas) { temporadas["$id|$temporada"] }?.associateBy { it.numero }.orEmpty()
+        return if (locais.all { it.numero in dados }) dados else emptyMap()
+    }
+
     suspend fun dadosDaTemporada(id: Int, temporada: Int, locais: List<Titulos.Ep>): Map<Int, EpisodioTmdb> {
         val dados = Detalhes.temporada(id, temporada).associateBy { it.numero }
         if (dados.isEmpty() || temporada <= 1 || locais.size != dados.size) return dados
@@ -490,11 +529,15 @@ object Detalhes {
         return null
     }
 
-    private lateinit var cliente: okhttp3.OkHttpClient
+    private lateinit var pastaMetadados: java.io.File
     fun iniciarCache(context: Context) {
         pasta = java.io.File(context.cacheDir, "fichas-v1")
-        cliente = Playback.client.newBuilder()
-            .cache(okhttp3.Cache(java.io.File(context.cacheDir, "metadados"), 12L * 1024 * 1024))
+        pastaMetadados = java.io.File(context.cacheDir, "metadados")
+    }
+
+    private val cliente: okhttp3.OkHttpClient by lazy {
+        Playback.client.newBuilder()
+            .cache(okhttp3.Cache(pastaMetadados, 12L * 1024 * 1024))
             .addNetworkInterceptor { chain ->
                 val resposta = chain.proceed(chain.request())
                 if (resposta.isSuccessful) resposta.newBuilder().header("Cache-Control", "private, max-age=21600").build() else resposta

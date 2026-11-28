@@ -7,6 +7,15 @@ on:
         description: Execução anterior para conferir a assinatura de atualização
         required: false
         type: string
+  push:
+    branches:
+      - 'feat/lumeflix-3.1'
+    paths:
+      - 'lumeflix/**'
+      - '.github/workflows/apks.yml'
+      - 'gradle/**'
+      - '*.gradle.kts'
+      - 'gradle.properties'
   pull_request:
     paths:
       - 'lumeflix/**'

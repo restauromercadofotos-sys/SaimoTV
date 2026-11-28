@@ -366,7 +366,10 @@ class EscolhaActivity : TelaComMenu(), Connect.Listener {
             }
         }
         lista.addAll(generosLocais)
-        if (salvas.isEmpty() && generosLocais.isNotEmpty()) mostrarFilas(lista)
+        if (salvas.isEmpty() && generosLocais.isNotEmpty()) {
+            mostrarFilas(lista)
+            guardarFileiras(Inicio.organizarCatalogo(lista, getString(R.string.vod_continuar)))
+        }
         val grupos = linkedMapOf<String, MutableList<Vod.Achado>>()
         for (serie in listOf(false, true)) {
             for ((nome, titulos) in Detalhes.fileirasEditoriais(this, serie)) {
@@ -384,7 +387,7 @@ class EscolhaActivity : TelaComMenu(), Connect.Listener {
         if (completas.isNotEmpty()) {
             mostrarFilas(completas)
             sugerirPorHistorico(this)?.let { mostrarFilas(completas + it) }
-            if (topo.isNotEmpty()) guardarFileiras(Inicio.organizarCatalogo(completas, getString(R.string.vod_continuar)))
+            guardarFileiras(Inicio.organizarCatalogo(completas, getString(R.string.vod_continuar)))
         }
     }
 
@@ -392,9 +395,9 @@ class EscolhaActivity : TelaComMenu(), Connect.Listener {
 
     private fun guardarFileiras(filas: List<Inicio.Fila>) {
         val dados = org.json.JSONArray()
-        for (fila in filas.filterNot { it.titulo in setOf(getString(R.string.vod_continuar), getString(R.string.vod_favoritos)) }.take(5)) {
+        for (fila in filas.filterNot { it.titulo in setOf(getString(R.string.vod_continuar), getString(R.string.vod_favoritos)) }.take(40)) {
             val itens = org.json.JSONArray()
-            for (c in fila.cartoes.take(12)) {
+            for (c in fila.cartoes.take(60)) {
                 val a = c.alvo ?: continue
                 if (Addons.ref(a) != null) continue
                 val tipo = when (a.colecao) { "animes" -> "a"; "doramas" -> "d"; else -> if (a.serie) "s" else "f" }

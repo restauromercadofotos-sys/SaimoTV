@@ -130,6 +130,10 @@ open class PaginaActivity : TelaComMenu() {
     }
 
     private suspend fun montar() {
+        if (!montou && !todos) {
+            val salvas = withContext(Dispatchers.IO) { lerFileiras() }
+            if (salvas.isNotEmpty()) mostrar(listOfNotNull(continuar()) + salvas)
+        }
         val lista = mutableListOf<Inicio.Fila>()
         val destaques = Destaques.filas(this)
 
@@ -161,11 +165,17 @@ open class PaginaActivity : TelaComMenu() {
                     colecao = if (item.daColecao) item.colecao else ""), item.capa, item.trailer)
             })
         }
-        if (!montou && lista.isNotEmpty()) mostrar(lista)
         Generos.carregar(this)
         if (todos) montarTodos(lista) else montarTipo(lista)
-        if (!colecao) lista += Addons.filas(this, tipo = if (todos) null else if (serie) "series" else "movie")
         mostrar(lista)
+        if (!todos) withContext(Dispatchers.IO) { guardarFileiras(lista) }
+        if (!colecao) {
+            val adicionais = Addons.filas(this, tipo = if (todos) null else if (serie) "series" else "movie")
+            if (adicionais.isNotEmpty()) {
+                lista += adicionais
+                mostrar(lista)
+            }
+        }
         if (!todos && !colecao) {
             val editoriais = Detalhes.fileirasEditoriais(this, serie).map { (nome, titulos) ->
                 Inicio.Fila(nome, titulos.map {
@@ -177,6 +187,38 @@ open class PaginaActivity : TelaComMenu() {
             sugerirPorHistorico(this, serie)?.let { mostrar(editoriais + lista + it) }
         }
     }
+
+    // Snapshot limitado: as fileiras locais ficam prontas antes da próxima visita.
+    private fun cacheFileiras() = getSharedPreferences("pagina_recente", MODE_PRIVATE)
+
+    private fun guardarFileiras(lista: List<Inicio.Fila>) {
+        val dados = org.json.JSONArray()
+        for (fila in lista.filterNot { it.titulo == getString(R.string.vod_continuar) }.take(60)) {
+            val itens = org.json.JSONArray()
+            for (c in fila.cartoes.take(60)) {
+                val a = c.alvo ?: continue
+                if (Addons.ref(a) != null) continue
+                itens.put(org.json.JSONArray(listOf(a.titulo, a.serie, a.letra, a.ano, a.colecao,
+                    a.tmdbId, c.capa, c.trailer.orEmpty(), c.capaLarga.orEmpty())))
+            }
+            if (itens.length() > 0) dados.put(org.json.JSONArray().put(fila.titulo).put(itens))
+        }
+        if (dados.length() > 0) cacheFileiras().edit().putString(tipo, dados.toString()).apply()
+    }
+
+    private fun lerFileiras(): List<Inicio.Fila> = runCatching {
+        val dados = org.json.JSONArray(cacheFileiras().getString(tipo, "[]"))
+        (0 until dados.length()).map { i ->
+            val fila = dados.getJSONArray(i)
+            val itens = fila.getJSONArray(1)
+            Inicio.Fila(fila.getString(0), (0 until itens.length()).map { j ->
+                val c = itens.getJSONArray(j)
+                val alvo = Alvo(c.getString(0), c.getBoolean(1), c.getString(2),
+                    c.getString(3), c.getString(4), c.getInt(5))
+                cartao(alvo, c.getString(6), c.getString(7)).apply { capaLarga = c.optString(8).ifBlank { null } }
+            })
+        }
+    }.getOrDefault(emptyList())
 
     /** Uma página de um tipo só: lançamentos, gêneros e o A a Z. */
     private suspend fun montarTipo(lista: MutableList<Inicio.Fila>) {
@@ -338,8 +380,8 @@ open class PaginaActivity : TelaComMenu() {
     private suspend fun doAcervo(serie: Boolean): List<Candidato> =
         Vod.entradas(this).asSequence().filter { it.serie == serie }.mapNotNull { e ->
             val a = e.achado
-            val capa = Generos.capa(a.titulo, a.serie).orEmpty()
-            Candidato(Alvo(a.titulo, a.serie, a.letra, a.ano), anoDe(a.titulo, a.ano), capa, Generos.bits(a.titulo, a.serie))
+            val capa = Generos.capa(a.nomeCompleto, a.serie).orEmpty()
+            Candidato(Alvo(a.titulo, a.serie, a.letra, a.ano), anoDe(a.titulo, a.ano), capa, Generos.bits(a.nomeCompleto, a.serie))
         }.toList()
 
     private val anoMaximo = Calendar.getInstance().get(Calendar.YEAR) + 1
